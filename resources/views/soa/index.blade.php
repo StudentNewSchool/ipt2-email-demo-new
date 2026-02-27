@@ -86,7 +86,7 @@
                                             {{ $account->lastPaymentDate() ? \Carbon\Carbon::parse($account->lastPaymentDate())->format('M d, Y') : 'N/A' }}
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                            <a href="#" class="text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300">
+                                            <a href="{{ route('soa.generate', $account->id) }}" class="text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300">
                                                 Generate SOA
                                             </a>
                                         </td>

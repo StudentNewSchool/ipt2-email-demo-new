@@ -20,9 +20,7 @@ class ManagementController extends Controller
         ]);
     }
 
-    /**
-     * Generate receipts for accounts (queues a receipt email for each account's latest transaction)
-     */
+    
     public function generateAllSOAs()
     {
         $accounts = $this->getAccountsForSOA();
@@ -30,7 +28,7 @@ class ManagementController extends Controller
         foreach ($accounts as $account) {
             Log::info("Preparing receipt for Account ID: {$account->id}, Account Number: {$account->account_number}");
 
-            // get the latest transaction for the account
+            
             $transaction = $account->transactions()->latest()->first();
 
             if (! $transaction) {
@@ -45,7 +43,7 @@ class ManagementController extends Controller
             }
 
             try {
-                // queue the receipt email using your TransactionCreated mailable
+                
                 Mail::to($customer->email)->queue(new TransactionCreated($transaction, $customer));
                 Log::info("Queued receipt email for Account ID: {$account->id}, Transaction ID: {$transaction->id}");
             } catch (\Throwable $e) {
@@ -62,7 +60,16 @@ class ManagementController extends Controller
 
     private function getAccountsForSOA()
     {
-        // return Account::whereDay('start_date', 23)->get();
-        return Account::whereDay('start_date', \Carbon\Carbon::now()->addDays(10)->day)->get();
+        
+        return Account::whereDay('start_date', \Carbon\Carbon::now()->addDays(17)->day)->get();
     }
+    
 }
+// https://github.com/lentrix/ipt2-email-demo.git
+
+// https://spatie.be/docs/laravel-pdf/v2/installation-setup
+
+// 1. Add a Nav item "Reports"
+// 2. Report open a new page.
+//  - this page contains a card with a form with dropdowns for a year and month
+// 3. Clicking the generate button will generate the monthly transaction report for the selected month.
