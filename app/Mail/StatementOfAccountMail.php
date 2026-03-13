@@ -7,6 +7,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Queue\SerializesModels;
 use App\Models\Account;
 
@@ -17,8 +18,10 @@ class StatementOfAccountMail extends Mailable
     /**
      * Create a new message instance.
      */
-    public function __construct(public Account $account)
-    {
+    public function __construct(
+        public Account $account,
+        public $pdf = null
+    ) {
         //
     }
 
@@ -28,7 +31,7 @@ class StatementOfAccountMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Statement Of Account',
+            subject: 'Statement Of Account - ' . $this->account->account_number,
         );
     }
 
@@ -49,6 +52,15 @@ class StatementOfAccountMail extends Mailable
      */
     public function attachments(): array
     {
-        return [];
+        $attachments = [];
+
+        if ($this->pdf) {
+            $attachments[] = Attachment::fromData(
+                fn () => $this->pdf->output(),
+                'StatementOfAccount-' . $this->account->account_number . '.pdf'
+            )->withMime('application/pdf');
+        }
+
+        return $attachments;
     }
 }

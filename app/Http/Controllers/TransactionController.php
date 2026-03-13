@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Transaction;
 use App\Models\Account;
+use App\Observers\TransactionObserver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,15 @@ use App\Mail\TransactionCreated;
 
 class TransactionController extends Controller
 {
+    /**
+     * Register observer
+     */
+    public function __construct()
+    {
+        // Register the observer for Transaction model
+        Transaction::observe(TransactionObserver::class);
+    }
+
     /**
      * Display a listing of the transactions.
      */
@@ -46,20 +56,16 @@ class TransactionController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        // Use DB::transaction and return the created transaction so we can send email after commit
         $transaction = DB::transaction(function () use ($validated) {
+
             $account = Account::findOrFail($validated['account_id']);
-            
-            // Calculate new balance based on transaction type
+
             if ($validated['type'] === 'disbursement') {
-                // For disbursement, this adds to what customer owes
                 $newBalance = $account->balance + $validated['amount'];
             } else {
-                // For payment, this reduces what customer owes
                 $newBalance = $account->balance - $validated['amount'];
             }
 
-            // Create the transaction and capture it
             $transaction = Transaction::create([
                 'account_id' => $validated['account_id'],
                 'transaction_number' => $validated['transaction_number'],
@@ -73,30 +79,26 @@ class TransactionController extends Controller
                 'processed_by' => Auth::id(),
             ]);
 
-            // Update account balance
             $account->balance = $newBalance;
-            
-            // Update account status if fully paid
+
             if ($newBalance <= 0) {
                 $account->status = 'paid';
             }
-            
+
             $account->save();
 
             return $transaction;
         });
 
-        // Load relations to get customer email
         $transaction->load('account.customer');
         $customer = $transaction->account->customer ?? null;
 
         if ($customer && !empty($customer->email) && filter_var($customer->email, FILTER_VALIDATE_EMAIL)) {
             try {
-                // Send immediately. To queue, use ->queue(...) and ensure queue worker is running.
                 Mail::to($customer->email)->send(new TransactionCreated($transaction, $customer));
             } catch (\Exception $e) {
-                // Log or handle the mail sending failure as needed; do not block the user flow.
-                // \Log::error('Failed to send transaction email: '.$e->getMessage());
+                // optional logging
+                // \Log::error($e->getMessage());
             }
         }
 
@@ -145,23 +147,21 @@ class TransactionController extends Controller
     public function destroy(Transaction $transaction)
     {
         DB::transaction(function () use ($transaction) {
+
             $account = $transaction->account;
-            
-            // Reverse the transaction effect on account balance
+
             if ($transaction->type === 'disbursement') {
                 $account->balance -= $transaction->amount;
             } else {
                 $account->balance += $transaction->amount;
             }
-            
-            // Update account status
+
             if ($account->balance > 0 && $account->status === 'paid') {
                 $account->status = 'active';
             }
-            
+
             $account->save();
-            
-            // Delete the transaction
+
             $transaction->delete();
         });
 

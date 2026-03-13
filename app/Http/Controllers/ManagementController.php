@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Account;
+use App\Models\Transaction;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use App\Mail\TransactionCreated;
+use App\Mail\StatementOfAccountMail;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class ManagementController extends Controller
 {
@@ -20,48 +23,86 @@ class ManagementController extends Controller
         ]);
     }
 
-    
+    /**
+     * Generate SOA for a specific account and send email with PDF attachment.
+     */
+    public function generateSOA(Request $request, Account $account)
+    {
+        $customer = $account->customer;
+
+        if (!$customer || empty($customer->email) || !filter_var($customer->email, FILTER_VALIDATE_EMAIL)) {
+            Log::warning("Invalid or missing customer email for Account ID: {$account->id}");
+            return redirect()->route('soa.index')->with('error', 'Invalid or missing customer email.');
+        }
+
+        try {
+            // Generate PDF for SOA
+            $pdf = Pdf::loadView('emails.soa', [
+                'account' => $account->load('transactions', 'customer')
+            ])->setPaper('a4', 'portrait');
+
+            // Send email with PDF attachment
+            Mail::to($customer->email)->send(new StatementOfAccountMail($account, $pdf));
+
+            Log::info("SOA email sent successfully for Account ID: {$account->id}");
+
+            return redirect()->route('soa.index')->with('status', 'SOA generated and email sent successfully!');
+        } catch (\Throwable $e) {
+            Log::error('Failed to send SOA email', [
+                'account_id' => $account->id,
+                'error' => $e->getMessage(),
+            ]);
+            return redirect()->route('soa.index')->with('error', 'Failed to send SOA email: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Generate SOAs for all accounts and send emails with PDF attachments.
+     */
     public function generateAllSOAs()
     {
         $accounts = $this->getAccountsForSOA();
+        $sentCount = 0;
+        $failedCount = 0;
 
         foreach ($accounts as $account) {
-            Log::info("Preparing receipt for Account ID: {$account->id}, Account Number: {$account->account_number}");
-
-            
-            $transaction = $account->transactions()->latest()->first();
-
-            if (! $transaction) {
-                Log::info("No transactions found for Account ID: {$account->id}, skipping.");
-                continue;
-            }
+            Log::info("Preparing SOA for Account ID: {$account->id}, Account Number: {$account->account_number}");
 
             $customer = $account->customer;
-            if (! $customer || empty($customer->email) || ! filter_var($customer->email, FILTER_VALIDATE_EMAIL)) {
+            
+            if (!$customer || empty($customer->email) || !filter_var($customer->email, FILTER_VALIDATE_EMAIL)) {
                 Log::warning("Invalid or missing customer email for Account ID: {$account->id}");
+                $failedCount++;
                 continue;
             }
 
             try {
+                // Generate PDF for SOA
+                $pdf = Pdf::loadView('emails.soa', [
+                    'account' => $account->load('transactions', 'customer')
+                ])->setPaper('a4', 'portrait');
+
+                // Send email with PDF attachment
+                Mail::to($customer->email)->send(new StatementOfAccountMail($account, $pdf));
                 
-                Mail::to($customer->email)->queue(new TransactionCreated($transaction, $customer));
-                Log::info("Queued receipt email for Account ID: {$account->id}, Transaction ID: {$transaction->id}");
+                Log::info("SOA email sent for Account ID: {$account->id}");
+                $sentCount++;
             } catch (\Throwable $e) {
-                Log::error('Failed to queue receipt email', [
+                Log::error('Failed to send SOA email', [
                     'account_id' => $account->id,
-                    'transaction_id' => $transaction->id,
                     'error' => $e->getMessage(),
                 ]);
+                $failedCount++;
             }
         }
 
-        return redirect()->route('soa.index')->with('status', 'All receipts have been queued (check logs for details).');
+        return redirect()->route('soa.index')->with('status', "SOA emails sent: {$sentCount} successful, {$failedCount} failed.");
     }
 
     private function getAccountsForSOA()
     {
-        
-        return Account::whereDay('start_date', \Carbon\Carbon::now()->addDays(17)->day)->get();
+        // Return all accounts with valid customers for SOA generation
+        return Account::with('customer', 'transactions')->get();
     }
     
 }
